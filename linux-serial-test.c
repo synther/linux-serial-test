@@ -523,14 +523,14 @@ static void dump_serial_port_stats_with_rate(const struct timespec *current)
 			long long int read_delta = _read_count - last_read_count;
 			long long int write_delta = _write_count - last_write_count;
 			double elapsed_s = (double)elapsed_ms / 1000.0;
-			double rx_rate = read_delta / elapsed_s;
-			double tx_rate = write_delta / elapsed_s;
+			double rx_bytes_per_s = read_delta / elapsed_s;
+			double tx_bytes_per_s = write_delta / elapsed_s;
 			printf("%s: throughput: rx=%.1f B/s (%.1f kbps), tx=%.1f B/s (%.1f kbps)\n",
 			       _cl_port,
-			       rx_rate,
-			       rx_rate * 8.0 / 1000.0,
-			       tx_rate,
-			       tx_rate * 8.0 / 1000.0);
+			       rx_bytes_per_s,
+			       rx_bytes_per_s * 8.0 / 1000.0,
+			       tx_bytes_per_s,
+			       tx_bytes_per_s * 8.0 / 1000.0);
 		}
 	}
 
