@@ -507,6 +507,38 @@ static void dump_serial_port_stats(void)
 	}
 }
 
+static int diff_ms(const struct timespec *t1, const struct timespec *t2);
+
+static void dump_serial_port_stats_with_rate(const struct timespec *current)
+{
+	static struct timespec last_stat_time = { 0 };
+	static long long int last_read_count = 0;
+	static long long int last_write_count = 0;
+
+	dump_serial_port_stats();
+
+	if (last_stat_time.tv_sec != 0 || last_stat_time.tv_nsec != 0) {
+		int elapsed_ms = diff_ms(current, &last_stat_time);
+		if (elapsed_ms > 0) {
+			long long int read_delta = _read_count - last_read_count;
+			long long int write_delta = _write_count - last_write_count;
+			double elapsed_s = (double)elapsed_ms / 1000.0;
+			double rx_bytes_per_s = read_delta / elapsed_s;
+			double tx_bytes_per_s = write_delta / elapsed_s;
+			printf("%s: throughput: rx=%.1f B/s (%.1f kbps), tx=%.1f B/s (%.1f kbps)\n",
+			       _cl_port,
+			       rx_bytes_per_s,
+			       rx_bytes_per_s * 8.0 / 1000.0,
+			       tx_bytes_per_s,
+			       tx_bytes_per_s * 8.0 / 1000.0);
+		}
+	}
+
+	last_stat_time = *current;
+	last_read_count = _read_count;
+	last_write_count = _write_count;
+}
+
 static unsigned char next_count_value(unsigned char c)
 {
 	c++;
@@ -646,6 +678,12 @@ static void setup_serial_port(int baud)
 	newtio.c_oflag = 0;
 	newtio.c_lflag = 0;
 
+	if (cfsetispeed(&newtio, baud) < 0 || cfsetospeed(&newtio, baud) < 0) {
+		ret = -errno;
+		perror("Error setting serial speed");
+		exit(ret);
+	}
+
 	// block for up till 128 characters
 	newtio.c_cc[VMIN] = 128;
 
@@ -654,7 +692,11 @@ static void setup_serial_port(int baud)
 
 	/* now clean the modem line and activate the settings for the port */
 	tcflush(_fd, TCIOFLUSH);
-	tcsetattr(_fd,TCSANOW,&newtio);
+	if (tcsetattr(_fd, TCSANOW, &newtio) < 0) {
+		ret = -errno;
+		perror("Error applying serial settings");
+		exit(ret);
+	}
 
 	/* enable/disable rs485 direction control, first check if RS485 is supported */
 	if(ioctl(_fd, TIOCGRS485, &rs485) < 0) {
@@ -911,11 +953,11 @@ int main(int argc, char * argv[])
 		}
 
 		if (_cl_stats) {
-			if (current.tv_sec - last_stat.tv_sec > 5) {
-				dump_serial_port_stats();
-				last_stat = current;
-			}
+		if (current.tv_sec - last_stat.tv_sec > 5) {
+			dump_serial_port_stats_with_rate(&current);
+			last_stat = current;
 		}
+	}
 
 		if (_cl_tx_time && !_cl_tx_wait) {
 			if (current.tv_sec - start_time.tv_sec >= wait_time &&
